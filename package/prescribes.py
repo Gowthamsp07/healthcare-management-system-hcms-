@@ -1,61 +1,40 @@
-from flask_restful import Resource, Api, request
+from flask_restful import Resource, request
+
 from package.model import conn
 
 
-
 class Prescribes(Resource):
-    """This contain apis to carry out activity with all prescribess"""
-
     def get(self):
-        """Retrive all the prescribes and return in form of json"""
-
-        # prescribes = conn.execute("SELECT * from prescribes").fetchall()
-        prescribes = conn.execute("SELECT prescribes.doc_id, doctor.doc_first_name, doctor.doc_last_name, prescribes.pat_id, patient.pat_first_name, patient.pat_last_name, prescribes.code, prescribes.p_date, prescribes.app_id, dose FROM prescribes INNER JOIN doctor ON prescribes.doc_id = doctor.doc_id INNER JOIN patient ON prescribes.pat_id = patient.pat_id").fetchall()
-        return prescribes
+        return conn.execute('''SELECT pr.doc_id, d.doc_first_name, d.doc_last_name,
+            pr.pat_id, p.pat_first_name, p.pat_last_name, pr.med_code AS code,
+            pr.p_date, pr.app_id, pr.dose
+            FROM prescribes pr JOIN doctor d ON d.doc_id=pr.doc_id
+            JOIN patient p ON p.pat_id=pr.pat_id ORDER BY pr.p_date DESC LIMIT 500''').fetchall()
 
     def post(self):
-        """Api to add prescribes in the database"""
-
-        prescribes = request.get_json(force=True)
-        doc_id = prescribes['doc_id']
-        pat_id = prescribes['pat_id']
-        code = prescribes['code']
-        p_date = prescribes['p_date']
-        app_id = prescribes['app_id']
-        dose = prescribes['dose']
-        conn.execute('''INSERT INTO prescribes(doc_id, pat_id, code, p_date, app_id, dose) VALUES(?,?,?,?,?,?)''', (doc_id, pat_id,code, p_date, app_id, dose))
+        payload = request.get_json(force=True)
+        conn.execute('''INSERT INTO prescribes(doc_id,pat_id,med_code,p_date,app_id,dose)
+            VALUES(?,?,?,?,?,?)''', (payload['doc_id'], payload['pat_id'], payload.get('med_code', payload.get('code')),
+            payload['p_date'], payload['app_id'], payload['dose']))
         conn.commit()
-        return prescribes
-
+        return {'ok': True}, 201
 
 
 class Prescribe(Resource):
-    """This contain all api doing activity with single prescribes"""
+    def get(self, doc_id):
+        return conn.execute('SELECT doc_id,pat_id,med_code AS code,p_date,app_id,dose FROM prescribes WHERE doc_id=? ORDER BY p_date DESC LIMIT 200', (doc_id,)).fetchall()
 
-    def get(self,doc_id):
-        """retrive a singe prescribes details by its doc_id"""
-
-        prescribes = conn.execute("SELECT * FROM prescribes WHERE doc_id=?",(doc_id,)).fetchall()
-        return prescribes
-
-
-    def delete(self,doc_id):
-        """Delete the prescribes by its doc_id"""
-
-        conn.execute("DELETE FROM prescribes WHERE doc_id=?",(doc_id,))
+    def delete(self, doc_id):
+        payload = request.get_json(force=True)
+        conn.execute('DELETE FROM prescribes WHERE doc_id=? AND pat_id=? AND med_code=? AND p_date=?',
+                     (doc_id, payload['pat_id'], payload.get('med_code', payload.get('code')), payload['p_date']))
         conn.commit()
-        return {'msg': 'sucessfully deleted'}
+        return {'ok': True}
 
-    def put(self,doc_id):
-        """Update the prescribes details by the doc_id"""
-
-        prescribes = request.get_json(force=True)
-        doc_id = prescribes['doc_id']
-        pat_id = prescribes['pat_id']
-        code = prescribes['code']
-        p_date = prescribes['p_date']
-        app_id = prescribes['app_id']
-        dose = prescribes['dose']
-        conn.execute("UPDATE prescribes SET doc_id=?,pat_id=?,code=?,p_date=?,app_id=?,dose=?, WHERE doc_id=?", (doc_id, pat_id, code, p_date, app_id, dose, doc_id))
+    def put(self, doc_id):
+        payload = request.get_json(force=True)
+        conn.execute('UPDATE prescribes SET app_id=?,dose=? WHERE doc_id=? AND pat_id=? AND med_code=? AND p_date=?',
+                     (payload['app_id'], payload['dose'], doc_id, payload['pat_id'],
+                      payload.get('med_code', payload.get('code')), payload['p_date']))
         conn.commit()
-        return prescribes
+        return {'ok': True}

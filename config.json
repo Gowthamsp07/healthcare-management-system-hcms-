@@ -1,5 +1,5 @@
 {
-  "database": "updated_database.db",
+  "database": "gm_care_demo.sqlite3",
   "port": 5000,
   "host": "127.0.0.1"
 }

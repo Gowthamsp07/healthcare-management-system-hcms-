@@ -1,10 +1,22 @@
-import sqlite3
 import json
-with open('config.json') as data_file:
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+with open(os.path.join(ROOT, 'config.json'), encoding='utf-8') as data_file:
     config = json.load(data_file)
 
-conn=sqlite3.connect(config['database'], check_same_thread=False)
-conn.execute('pragma foreign_keys=ON')
+bundled_database_path = os.path.join(ROOT, config['database'])
+database_path = os.environ.get('DATABASE_PATH') or bundled_database_path
+if os.getenv('VERCEL') and not os.getenv('DATABASE_PATH'):
+    database_path = '/tmp/gm-care-demo.db'
+    if not os.path.exists(database_path):
+        shutil.copy2(bundled_database_path, database_path)
+conn = sqlite3.connect(database_path, check_same_thread=False, timeout=5)
+conn.execute('PRAGMA foreign_keys=ON')
+conn.execute('PRAGMA busy_timeout=5000')
 
 
 
@@ -17,6 +29,20 @@ def dict_factory(cursor, row):
 
 
 conn.row_factory = dict_factory
+
+# The downloaded legacy database can be searched locally as a separate, read-only
+# source. It is deliberately excluded from Vercel and never merged into the demo DB.
+legacy_database_path = os.environ.get('LEGACY_DATABASE_PATH')
+if not legacy_database_path and not os.getenv('VERCEL'):
+    candidate = os.path.join(ROOT, 'srm (2)', 'srm', 'updated_database.db')
+    if os.path.isfile(candidate):
+        legacy_database_path = candidate
+legacy_conn = None
+if legacy_database_path and os.path.isfile(legacy_database_path) and os.path.abspath(legacy_database_path) != os.path.abspath(database_path):
+    legacy_uri = Path(legacy_database_path).resolve().as_uri() + '?mode=ro'
+    legacy_conn = sqlite3.connect(legacy_uri, uri=True, check_same_thread=False, timeout=5)
+    legacy_conn.execute('PRAGMA query_only=ON')
+    legacy_conn.row_factory = dict_factory
 
 conn.execute('''CREATE TABLE if not exists patient
 (pat_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -99,3 +125,14 @@ FOREIGN KEY(doc_id) REFERENCES doctor(doc_id),
 FOREIGN KEY(pat_id) REFERENCES patient(pat_id),
 FOREIGN KEY(med_code) REFERENCES medication(code),
 FOREIGN KEY(app_id) REFERENCES appointment(app_id));''')
+
+conn.executescript('''
+CREATE INDEX IF NOT EXISTS idx_appointment_date ON appointment(appointment_date);
+CREATE INDEX IF NOT EXISTS idx_appointment_patient ON appointment(pat_id);
+CREATE INDEX IF NOT EXISTS idx_appointment_doctor ON appointment(doc_id);
+CREATE INDEX IF NOT EXISTS idx_undergoes_patient ON undergoes(pat_id);
+CREATE INDEX IF NOT EXISTS idx_prescribes_patient ON prescribes(pat_id);
+CREATE INDEX IF NOT EXISTS idx_prescribes_date ON prescribes(p_date);
+''')
+conn.commit()
+

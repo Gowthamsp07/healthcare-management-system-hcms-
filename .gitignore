@@ -1,0 +1,18 @@
+__pycache__/
+*.py[cod]
+*.db-journal
+*.zip
+*.docx
+*.pdf
+*.jpg
+updated_database
+srm (2)/srm/updated_database
+srm (2)/srm/updated_database.db
+srm (2)/srm/updated_database.sqbpro
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+.vercel/
+srm (2)/

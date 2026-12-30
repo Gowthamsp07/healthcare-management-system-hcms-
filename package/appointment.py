@@ -10,7 +10,6 @@ class Appointments(Resource):
         """Retrive all the appointment and return in form of json"""
 
         appointment = conn.execute("SELECT p.*,d.*,a.* from appointment a LEFT JOIN patient p ON a.pat_id = p.pat_id LEFT JOIN doctor d ON a.doc_id = d.doc_id ORDER BY appointment_date DESC").fetchall()
-        print(appointment)
         return appointment
 
     def post(self):
@@ -50,7 +49,11 @@ class Appointment(Resource):
         appointment = request.get_json(force=True)
         pat_id = appointment['pat_id']
         doc_id = appointment['doc_id']
-        conn.execute("UPDATE appointment SET pat_id=?,doc_id=? WHERE app_id=?",
-                     (pat_id, doc_id, id))
+        appointment_date = appointment.get('appointment_date')
+        if not appointment_date:
+            current = conn.execute('SELECT appointment_date FROM appointment WHERE app_id=?', (id,)).fetchone()
+            appointment_date = current['appointment_date'] if current else None
+        conn.execute("UPDATE appointment SET pat_id=?,doc_id=?,appointment_date=? WHERE app_id=?",
+                     (pat_id, doc_id, appointment_date, id))
         conn.commit()
         return appointment

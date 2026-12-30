@@ -1,117 +1,103 @@
-🏥 Healthcare Management System
+# GM Care
 
-A comprehensive Healthcare Management System designed to manage hospital operations efficiently, including patients, doctors, nurses, appointments, treatments, medications, and departments.
-This project focuses on database design, SQL operations, and backend logic suitable for academic projects and real-world learning.
+**Care, connected.** A clean, lightweight workspace for coordinating the people, teams, appointments, rooms, medications, and procedures behind a clinic.
 
-📌 Features
+This project pairs a Flask REST API and SQLite database with a responsive web dashboard. It grew from a database coursework project and keeps the original CRUD resources and schema while giving the experience a more considered, modern identity.
 
-👤 Patient Management (Add, update, view patient details)
+## What you can explore
 
-🩺 Doctor & Nurse Management
+- A responsive clinic overview with live counts from the API
+- A private assistant that summarizes live data across all ten tables, cites its sources, and can draft appointment and care assignments
+- Patient, doctor, nurse, appointment, department, medication, procedure, room, prescription, and care journey screens
+- REST endpoints for the project’s core records
+- SQLite relationships and foreign key constraints
+- A Vercel serverless entry point for hosting
 
-📅 Appointment Scheduling
+## Run locally
 
-💊 Medication & Prescription Tracking
+Python 3.10 or newer is recommended.
 
-🏨 Room & Department Management
-
-🧪 Medical Procedures Tracking
-
-🔐 Data Integrity using Constraints
-
-🔄 Advanced SQL Queries (Joins, Views, Triggers, Cursors)
-
-🛠️ Tech Stack
-
-Programming Language: Python
-
-Database: SQLite / MySQL
-
-Backend Framework (optional): Flask / FastAPI
-
-Frontend (optional): HTML, CSS
-
-Tools: VS Code, Git, GitHub
-
-🗂️ Database Schema
-
-The system includes the following main tables:
-
-Patient
-
-Doctor
-
-Nurse
-
-Appointment
-
-Medication
-
-Prescribes
-
-Undergoes
-
-Room
-
-Procedure
-
-Department
-
-Relationships are designed to ensure data consistency and normalization.
-
-📊 SQL Concepts Implemented
-
-✅ Constraints (PRIMARY KEY, FOREIGN KEY, UNIQUE, CHECK)
-
-🔗 Joins (INNER, LEFT)
-
-🧮 Set Operations
-
-👁️ Views
-
-⚡ Triggers
-
-🔁 Cursors (Simulated using loops where supported)
-
-🚀 How to Run the Project
-1️⃣ Clone the repository
-git clone https://github.com/your-username/healthcare-management-system.git
-
-2️⃣ Navigate to the project folder
-cd healthcare-management-system
-
-3️⃣ Run the database scripts
-sqlite3 healthcare.db < schema.sql
-
-4️⃣ (Optional) Run the backend
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python seed_demo.py
 python app.py
+```
 
-📂 Project Structure
-healthcare-management-system/
-│
-├── database/
-│   ├── schema.sql
-│   ├── sample_data.sql
-│
-├── backend/
-│   ├── app.py
-│   ├── database.py
-│
-├── frontend/
-│   ├── index.html
-│   ├── style.css
-│
-├── README.md
-└── healthcare.db
+Open [http://127.0.0.1:5000](http://127.0.0.1:5000). `seed_demo.py` adds 568 fictional sample records to the bundled SQLite database and stops if patient rows already exist. The names look natural, while insurance references and contact details remain clearly synthetic. Use `python seed_demo.py --refresh` to replace old numbered labels and roll seeded dates forward without removing records. Do not put real patient data in a public demo.
 
-🎯 Learning Outcomes
+If the downloaded legacy database is present locally, GM Care opens it as a separate read-only retrieval source. Its records are not copied into the root demo database and are excluded from Vercel. Local API access then requires the same `APP_USERNAME`, `APP_PASSWORD_HASH`, and `SESSION_SECRET` settings used for production.
 
-Strong understanding of Database Design
+For a local session with the legacy database enabled, set temporary PowerShell environment variables before starting Flask:
 
-Hands-on experience with SQL queries
+```powershell
+$env:APP_USERNAME = 'gmcare-local'
+$env:SESSION_SECRET = python -c "import secrets; print(secrets.token_urlsafe(48))"
+$env:APP_PASSWORD_HASH = python -c "from getpass import getpass; from werkzeug.security import generate_password_hash; print(generate_password_hash(getpass()))"
+python app.py
+```
 
-Practical exposure to Healthcare domain problems
+## Deploy on Vercel
 
-Improved backend development skills
+1. In Vercel, choose **Add New → Project**, import `Gowthamsp07/healthcare-management-system-hcms-`, and keep the project root at the repository root.
+2. Before deploying, add these environment variables in **Project Settings → Environment Variables**:
+   - `SESSION_SECRET`: a unique random secret. Generate one with `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
+   - `APP_USERNAME`: the sign-in name for the private demo.
+   - `APP_PASSWORD_HASH`: a Werkzeug password hash. Generate it locally with `python -c "from getpass import getpass; from werkzeug.security import generate_password_hash; print(generate_password_hash(getpass()))"` and keep the result out of Git.
+3. Deploy. Vercel detects the Flask app in `app.py`, installs `requirements.txt`, and serves files from `public/` through its CDN.
 
-Git & GitHub project management experience
+Production API access is protected by the sign-in session. Passwords are checked against a hash, sign-in attempts are throttled, cookies are HTTP-only and secure on Vercel, cross-origin writes are rejected, and security headers are set. Static assets are served from `public/` and no longer wait for third-party font or JavaScript CDNs.
+
+## GM Care assistant
+
+The floating **AI Bot** uses retrieval-augmented generation over live relational data. It reads records from all ten tables, applies BM25 ranking, and returns grounded snippets with source-table citations. Summary and count questions use direct aggregate SQL. Natural-language scheduling can resolve demo patient and doctor names and dates such as “tomorrow” or “next Tuesday”; it drafts the appointment and waits for confirmation before writing.
+
+For semantic reranking and natural-language generation, configure an OpenAI-compatible provider in the Vercel environment:
+
+- `RAG_API_KEY`: provider API key
+- `RAG_API_BASE`: provider API base URL (defaults to `https://api.openai.com/v1`)
+- `RAG_EMBEDDING_MODEL`: defaults to `text-embedding-3-small`
+- `RAG_CHAT_MODEL`: defaults to `gpt-4.1-mini`
+- `RAG_EXTERNAL_DATA_APPROVED`: set to `1` only after approving the data flow
+
+With the approval flag enabled, the bot sends the user’s question and up to 80 BM25 candidate snippets to the configured provider for embedding rerank, then sends the top eight snippets for answer generation. If the local legacy database is connected, its matching snippets can be included in that provider request. The UI shows proposed appointment and care changes and requires a human click before any database write. Without those provider settings, the bot stays local and uses BM25 retrieval plus SQL-backed summaries; it does not send data outside the app. Successful writes refresh open GM Care tabs in the same browser and reload the current screen so counts and tables query the latest database state.
+
+The assistant supports operational scheduling and assignments only. It does not delete records or make medication, diagnosis, or treatment decisions. Its answers are operational context, not medical advice.
+
+The SQLite demo database is copied to `/tmp` on Vercel so a function can accept writes, but that storage is temporary and can reset when an instance restarts. For persistent hosted writes, move the database to a managed service such as Neon or Supabase and configure its connection using Vercel environment variables.
+
+## API overview
+
+| Resource | Collection | Single record |
+| --- | --- | --- |
+| Patients | `/patient` | `/patient/<id>` |
+| Doctors | `/doctor` | `/doctor/<id>` |
+| Appointments | `/appointment` | `/appointment/<id>` |
+| Departments | `/department` | `/department/<department_id>` |
+| Nurses | `/nurse` | `/nurse/<id>` |
+| Medications | `/medication` | `/medication/<code>` |
+| Rooms | `/room` | `/room/<room_no>` |
+| Procedures | `/procedure` | `/procedure/<code>` |
+| Prescriptions | `/prescribes` | — |
+| Care journeys | `/undergoes` | — |
+| Summary counts | `/common` | — |
+
+## Project layout
+
+```text
+app.py                 Flask app and API routes
+api/index.py           Vercel Python entry point
+package/               REST resources and SQLite model
+config.json            Local database configuration
+updated_database       Bundled SQLite database
+public/                CDN-served dashboard, screens, scripts, and assets
+vercel.json            Vercel routing and build configuration
+requirements.txt       Python dependencies
+seed_demo.py           Reproducible fictional sample data generator
+```
+
+## Stack
+
+Python · Flask · Flask-RESTful · SQLite · HTML · CSS · JavaScript · Vercel
+
