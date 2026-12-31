@@ -27,12 +27,13 @@ python app.py
 
 Open [http://127.0.0.1:5000](http://127.0.0.1:5000). `seed_demo.py` adds 568 fictional sample records to the bundled SQLite database and stops if patient rows already exist. The names look natural, while insurance references and contact details remain clearly synthetic. Use `python seed_demo.py --refresh` to replace old numbered labels and roll seeded dates forward without removing records. Do not put real patient data in a public demo.
 
-If the downloaded legacy database is present locally, GM Care opens it as a separate read-only retrieval source. Its records are not copied into the root demo database and are excluded from Vercel. Local API access then requires the same `APP_USERNAME`, `APP_PASSWORD_HASH`, and `SESSION_SECRET` settings used for production.
+The public demo starts without a sign-in and uses only the fictional sample database. The downloaded legacy database stays on your computer and is not opened automatically or bundled on Vercel. To opt in to local read-only retrieval from that database, set `LEGACY_DATABASE_PATH`; this turns sign-in on so those records stay protected.
 
-For a local session with the legacy database enabled, set temporary PowerShell environment variables before starting Flask:
+For an authenticated local session with the legacy database enabled, set PowerShell environment variables before starting Flask:
 
 ```powershell
 $env:APP_USERNAME = 'gmcare-local'
+$env:LEGACY_DATABASE_PATH = (Resolve-Path 'srm (2)/srm/updated_database.db').Path
 $env:SESSION_SECRET = python -c "import secrets; print(secrets.token_urlsafe(48))"
 $env:APP_PASSWORD_HASH = python -c "from getpass import getpass; from werkzeug.security import generate_password_hash; print(generate_password_hash(getpass()))"
 python app.py
@@ -41,13 +42,13 @@ python app.py
 ## Deploy on Vercel
 
 1. In Vercel, choose **Add New → Project**, import `Gowthamsp07/healthcare-management-system-hcms-`, and keep the project root at the repository root.
-2. Before deploying, add these environment variables in **Project Settings → Environment Variables**:
+2. The public fictional demo does not require sign-in. To make the deployment private, set `APP_AUTH_REQUIRED=1` and add these environment variables in **Project Settings → Environment Variables**:
    - `SESSION_SECRET`: a unique random secret. Generate one with `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
    - `APP_USERNAME`: the sign-in name for the private demo.
    - `APP_PASSWORD_HASH`: a Werkzeug password hash. Generate it locally with `python -c "from getpass import getpass; from werkzeug.security import generate_password_hash; print(generate_password_hash(getpass()))"` and keep the result out of Git.
 3. Deploy. Vercel detects the Flask app in `app.py`, installs `requirements.txt`, and serves files from `public/` through its CDN.
 
-Production API access is protected by the sign-in session. Passwords are checked against a hash, sign-in attempts are throttled, cookies are HTTP-only and secure on Vercel, cross-origin writes are rejected, and security headers are set. Static assets are served from `public/` and no longer wait for third-party font or JavaScript CDNs.
+When authentication is enabled, passwords are checked against a hash, sign-in attempts are throttled, cookies are HTTP-only and secure on Vercel, cross-origin writes are rejected, and security headers are set. The public demo contains fictional records only. Static assets are served from `public/` and no longer wait for third-party font or JavaScript CDNs.
 
 ## GM Care assistant
 

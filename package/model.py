@@ -30,13 +30,9 @@ def dict_factory(cursor, row):
 
 conn.row_factory = dict_factory
 
-# The downloaded legacy database can be searched locally as a separate, read-only
-# source. It is deliberately excluded from Vercel and never merged into the demo DB.
+# The downloaded legacy database is opt-in, read-only, and never bundled on Vercel.
+# Set LEGACY_DATABASE_PATH explicitly to enable retrieval from it; auth is then required.
 legacy_database_path = os.environ.get('LEGACY_DATABASE_PATH')
-if not legacy_database_path and not os.getenv('VERCEL'):
-    candidate = os.path.join(ROOT, 'srm (2)', 'srm', 'updated_database.db')
-    if os.path.isfile(candidate):
-        legacy_database_path = candidate
 legacy_conn = None
 if legacy_database_path and os.path.isfile(legacy_database_path) and os.path.abspath(legacy_database_path) != os.path.abspath(database_path):
     legacy_uri = Path(legacy_database_path).resolve().as_uri() + '?mode=ro'

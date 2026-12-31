@@ -26,7 +26,7 @@ from package.model import legacy_database_path
 ROOT = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(ROOT, 'public')
 app = Flask(__name__, static_url_path='', static_folder=STATIC_DIR)
-auth_required = bool(os.getenv('VERCEL')) or os.getenv('APP_AUTH_REQUIRED') == '1' or bool(legacy_database_path)
+auth_required = os.getenv('APP_AUTH_REQUIRED') == '1' or bool(legacy_database_path)
 secure_cookies = bool(os.getenv('VERCEL')) and os.getenv('VERCEL_ENV') != 'development'
 secret_key = os.getenv('SESSION_SECRET')
 if auth_required and not secret_key:
