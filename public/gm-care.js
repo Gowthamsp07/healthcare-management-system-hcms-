@@ -62,6 +62,7 @@
   }
 
   async function addAssistant() {
+    let assistantContext = null;
     const button = document.createElement('button');
     button.className = 'ac-fab';
     button.type = 'button';
@@ -85,10 +86,11 @@
       addMessage(question, 'user');
       const pending = document.createElement('div'); pending.className = 'ac-msg bot'; pending.textContent = 'Checking live records…'; feed.appendChild(pending); feed.scrollTop = feed.scrollHeight;
       try {
-        const response = await fetch('/assistant', {method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({question})});
+        const response = await fetch('/assistant', {method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({question, context:assistantContext})});
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || 'Could not answer that right now.');
         pending.textContent = result.answer;
+        if (result.context) assistantContext = result.context;
         if (result.sources && result.sources.length) {
           const sources = document.createElement('small');
           sources.className = 'ac-meta';
@@ -106,7 +108,7 @@
             confirm.disabled = true;
             confirm.textContent = 'Saving…';
             try {
-              const saved = await fetch('/assistant/execute', {method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:'{}'});
+              const saved = await fetch('/assistant/execute', {method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({proposal:result.proposal})});
               const receipt = await saved.json();
               if (!saved.ok) throw new Error(receipt.error || 'Could not save this operation.');
               confirm.remove();

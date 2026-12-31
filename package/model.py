@@ -112,15 +112,21 @@ FOREIGN KEY(room_no) REFERENCES room(room_no));''')
 conn.execute('''CREATE TABLE if not exists prescribes
 (doc_id INTEGER,
 pat_id INTEGER,
-med_code INTEGER,
+code INTEGER,
 p_date DATE NOT NULL,
 app_id INTEGER NOT NULL,
 dose INTEGER NOT NULL,
-PRIMARY KEY(doc_id, pat_id, med_code, p_date),
+PRIMARY KEY(doc_id, pat_id, code, p_date),
 FOREIGN KEY(doc_id) REFERENCES doctor(doc_id),
 FOREIGN KEY(pat_id) REFERENCES patient(pat_id),
-FOREIGN KEY(med_code) REFERENCES medication(code),
+FOREIGN KEY(code) REFERENCES medication(code),
 FOREIGN KEY(app_id) REFERENCES appointment(app_id));''')
+
+# Older local copies called the medication foreign key `med_code`. The ER
+# diagram names it `code`; rename it in-place so old demo files migrate safely.
+prescribes_columns = {row['name'] for row in conn.execute('PRAGMA table_info(prescribes)').fetchall()}
+if 'med_code' in prescribes_columns and 'code' not in prescribes_columns:
+    conn.execute('ALTER TABLE prescribes RENAME COLUMN med_code TO code')
 
 conn.executescript('''
 CREATE INDEX IF NOT EXISTS idx_appointment_date ON appointment(appointment_date);
@@ -129,6 +135,7 @@ CREATE INDEX IF NOT EXISTS idx_appointment_doctor ON appointment(doc_id);
 CREATE INDEX IF NOT EXISTS idx_undergoes_patient ON undergoes(pat_id);
 CREATE INDEX IF NOT EXISTS idx_prescribes_patient ON prescribes(pat_id);
 CREATE INDEX IF NOT EXISTS idx_prescribes_date ON prescribes(p_date);
+CREATE INDEX IF NOT EXISTS idx_prescribes_medication ON prescribes(code);
 ''')
 conn.commit()
 

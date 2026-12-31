@@ -131,7 +131,7 @@ def _seed_empty_demo():
                                   ((index - 1) % 120 + 1, (index * 5 - 1) % len(DOCTORS) + 1, (today + timedelta(days=offset)).isoformat()))
             appointment_ids.append(cursor.lastrowid)
         for index in range(1, 121):
-            conn.execute('INSERT INTO prescribes(doc_id,pat_id,med_code,p_date,app_id,dose) VALUES(?,?,?,?,?,?)',
+            conn.execute('INSERT INTO prescribes(doc_id,pat_id,code,p_date,app_id,dose) VALUES(?,?,?,?,?,?)',
                          ((index * 5 - 1) % len(DOCTORS) + 1, index, 7000 + (index - 1) % len(MEDICINES) + 1,
                           (today - timedelta(days=index % 45)).isoformat(), appointment_ids[index - 1], 1 + index % 3))
         for index in range(1, 81):

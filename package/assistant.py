@@ -55,7 +55,7 @@ def _documents():
         ('medications', "SELECT code AS id, name || ' · ' || brand AS label, COALESCE(description,'') AS detail FROM medication ORDER BY code LIMIT 500"),
         ('departments', "SELECT 'department ' || dep.department_id AS id, dep.name AS label, 'lead doctor ' || dep.head_id || ' ' || d.doc_first_name || ' ' || d.doc_last_name AS detail FROM department dep LEFT JOIN doctor d ON d.doc_id=dep.head_id ORDER BY dep.department_id LIMIT 500"),
         ('procedures', "SELECT code AS id, name AS label, 'cost ' || cost AS detail FROM procedure ORDER BY code LIMIT 500"),
-        ('prescriptions', "SELECT 'prescription ' || pr.rowid AS id, 'patient ' || pr.pat_id || ' ' || p.pat_first_name || ' ' || p.pat_last_name || ' medication ' || m.name AS label, 'doctor ' || pr.doc_id || ', brand ' || m.brand || ', dose ' || pr.dose || ', date ' || pr.p_date || ', appointment ' || pr.app_id AS detail FROM prescribes pr JOIN patient p ON p.pat_id=pr.pat_id JOIN medication m ON m.code=pr.med_code ORDER BY pr.p_date DESC LIMIT 2000"),
+        ('prescriptions', "SELECT 'prescription ' || pr.rowid AS id, 'patient ' || pr.pat_id || ' ' || p.pat_first_name || ' ' || p.pat_last_name || ' medication ' || m.name AS label, 'doctor ' || pr.doc_id || ', brand ' || m.brand || ', dose ' || pr.dose || ', date ' || pr.p_date || ', appointment ' || pr.app_id AS detail FROM prescribes pr JOIN patient p ON p.pat_id=pr.pat_id JOIN medication m ON m.code=pr.code ORDER BY pr.p_date DESC LIMIT 2000"),
         ('care journeys', "SELECT 'care record ' || u.rowid AS id, 'patient ' || u.pat_id || ' ' || p.pat_first_name || ' ' || p.pat_last_name || ' procedure ' || pr.name AS label, 'doctor ' || u.doc_id || ' ' || d.doc_first_name || ' ' || d.doc_last_name || ', nurse ' || u.nur_id || ' ' || n.nur_first_name || ' ' || n.nur_last_name || ', room ' || u.room_no || ', date ' || u.u_date AS detail FROM undergoes u JOIN patient p ON p.pat_id=u.pat_id JOIN procedure pr ON pr.code=u.proc_code JOIN doctor d ON d.doc_id=u.doc_id JOIN nurse n ON n.nur_id=u.nur_id ORDER BY u.u_date DESC LIMIT 2000"),
     ]
     documents = []
@@ -64,8 +64,6 @@ def _documents():
         sources.append((legacy_conn, 'legacy '))
     for database, prefix in sources:
         source_queries = queries
-        if prefix:
-            source_queries = [(source, sql.replace('pr.med_code', 'pr.code')) for source, sql in queries]
         for source, sql in source_queries:
             for row in database.execute(sql).fetchall():
                 content = (prefix + source + ' ' + ' '.join(str(value or '') for value in row.values()))[:320]
@@ -316,7 +314,7 @@ def _resolve_catalog_id(question, table, id_column, name_column, label):
 
 def _parse_operation(question):
     lowered = question.casefold()
-    if not re.search(r'\b(assign|schedule|book|reserve|arrange|create|make|reschedule|move)\b|set\s+up', lowered):
+    if not re.search(r'\b(assign|schedule|book|reserve|arrange|create|make|reschedule|move|need|want)\b|set\s+up|\b(slot|appointment)\b.*\b(for|with)\b', lowered):
         return None
     requested_date = _parse_requested_date(question)
     if 'reschedule' in lowered or 'move appointment' in lowered:
@@ -446,19 +444,87 @@ def _draft_summary(operation):
             f"{nurse['nur_first_name']} {nurse['nur_last_name']} and room {operation['room_no']}?")
 
 
-def answer_rag(question):
+def _record_context(question, context=None):
+    """Answer common record questions directly from SQLite and retain a safe follow-up handle."""
+    lowered = question.casefold()
+    kinds = {
+        'patient': ('patient', 'patients', 'people'),
+        'doctor': ('doctor', 'doctors', 'physician', 'provider'),
+        'nurse': ('nurse', 'nurses'),
+    }
+    resolved = None
+    for kind, words in kinds.items():
+        resolved_id, error = _resolve_named_id(question,
+            {'patient': 'patient', 'doctor': 'doctor', 'nurse': 'nurse'}[kind],
+            {'patient': 'pat_id', 'doctor': 'doc_id', 'nurse': 'nur_id'}[kind],
+            {'patient': 'pat_first_name', 'doctor': 'doc_first_name', 'nurse': 'nur_first_name'}[kind],
+            {'patient': 'pat_last_name', 'doctor': 'doc_last_name', 'nurse': 'nur_last_name'}[kind], kind)
+        if error:
+            return {'answer': error, 'sources': [], 'mode': 'live-sql-lookup', 'proposal': None}
+        if resolved_id:
+            resolved = (kind, resolved_id)
+            break
+    if not resolved and isinstance(context, dict) and context.get('type') in kinds:
+        try:
+            resolved = (context['type'], int(context['id']))
+        except (KeyError, TypeError, ValueError):
+            resolved = None
+    if resolved:
+        kind, record_id = resolved
+        tables = {
+            'patient': ('patient', 'pat_id', 'pat_first_name', 'pat_last_name', 'pat_ph_no', 'pat_address', 'pat_insurance_no', 'pat_date'),
+            'doctor': ('doctor', 'doc_id', 'doc_first_name', 'doc_last_name', 'doc_ph_no', 'doc_address', None, 'doc_date'),
+            'nurse': ('nurse', 'nur_id', 'nur_first_name', 'nur_last_name', 'nur_ph_no', 'nur_address', None, 'nur_date'),
+        }
+        table, id_col, first, last, phone, address, insurance, registered = tables[kind]
+        row = conn.execute(f'SELECT * FROM "{table}" WHERE {id_col}=?', (record_id,)).fetchone()
+        if not row:
+            return {'answer': f'The {kind} record {record_id} was not found in the demo database.', 'sources': [table], 'mode': 'live-sql-lookup', 'proposal': None}
+        name = f"{row[first]} {row[last]}"
+        new_context = {'type': kind, 'id': record_id, 'name': name}
+        fields = []
+        if any(term in lowered for term in ('phone', 'call', 'contact')): fields.append(f"phone {row[phone]}")
+        if any(term in lowered for term in ('address', 'where', 'location')): fields.append(f"address {row[address]}")
+        if insurance and any(term in lowered for term in ('insurance', 'policy')): fields.append(f"insurance number {row[insurance]}")
+        if any(term in lowered for term in ('registered', 'registration', 'joined')): fields.append(f"registered {row[registered]}")
+        if kind == 'patient' and any(term in lowered for term in ('appointment', 'booking', 'visit', 'schedule')):
+            appointments = conn.execute('''SELECT a.app_id,a.appointment_date,d.doc_first_name,d.doc_last_name FROM appointment a
+                JOIN doctor d ON d.doc_id=a.doc_id WHERE a.pat_id=? ORDER BY a.appointment_date DESC LIMIT 10''', (record_id,)).fetchall()
+            fields.append('appointments: ' + ('; '.join(f"#{a['app_id']} on {a['appointment_date']} with {a['doc_first_name']} {a['doc_last_name']}" for a in appointments) if appointments else 'none recorded'))
+        if kind == 'patient' and any(term in lowered for term in ('doctor', 'physician', 'provider', 'nurse', 'clinician')):
+            care_team = conn.execute('''SELECT d.doc_first_name || ' ' || d.doc_last_name AS doctor,
+                n.nur_first_name || ' ' || n.nur_last_name AS nurse, u.u_date FROM undergoes u
+                JOIN doctor d ON d.doc_id=u.doc_id JOIN nurse n ON n.nur_id=u.nur_id
+                WHERE u.pat_id=? ORDER BY u.u_date DESC LIMIT 10''', (record_id,)).fetchall()
+            appointments = conn.execute('''SELECT DISTINCT d.doc_first_name || ' ' || d.doc_last_name AS doctor
+                FROM appointment a JOIN doctor d ON d.doc_id=a.doc_id WHERE a.pat_id=? ORDER BY doctor''', (record_id,)).fetchall()
+            names = sorted({row['doctor'] for row in appointments} | {row['doctor'] for row in care_team})
+            nurses = sorted({row['nurse'] for row in care_team})
+            fields.append('doctors in recorded appointments or care: ' + (', '.join(names) if names else 'none recorded'))
+            if 'nurse' in lowered or 'clinician' in lowered:
+                fields.append('nurses in recorded care: ' + (', '.join(nurses) if nurses else 'none recorded'))
+        if kind == 'patient' and any(term in lowered for term in ('prescription', 'medication', 'medicine', 'drug')):
+            meds = conn.execute('''SELECT m.name,m.brand,pr.dose,pr.p_date,d.doc_first_name,d.doc_last_name FROM prescribes pr
+                JOIN medication m ON m.code=pr.code JOIN doctor d ON d.doc_id=pr.doc_id WHERE pr.pat_id=? ORDER BY pr.p_date DESC LIMIT 10''', (record_id,)).fetchall()
+            fields.append('prescription records: ' + ('; '.join(f"{m['name']} ({m['brand']}), {m['dose']}, recorded {m['p_date']} by {m['doc_first_name']} {m['doc_last_name']}" for m in meds) if meds else 'none recorded'))
+        if kind == 'patient' and any(term in lowered for term in ('procedure', 'care', 'journey', 'undergoes')):
+            journeys = conn.execute('''SELECT pr.name,u.u_date,u.room_no,d.doc_first_name,d.doc_last_name,n.nur_first_name,n.nur_last_name FROM undergoes u
+                JOIN procedure pr ON pr.code=u.proc_code JOIN doctor d ON d.doc_id=u.doc_id JOIN nurse n ON n.nur_id=u.nur_id WHERE u.pat_id=? ORDER BY u.u_date DESC LIMIT 10''', (record_id,)).fetchall()
+            fields.append('care records: ' + ('; '.join(f"{j['name']} on {j['u_date']} in room {j['room_no']} with {j['doc_first_name']} {j['doc_last_name']} and {j['nur_first_name']} {j['nur_last_name']}" for j in journeys) if journeys else 'none recorded'))
+        if not fields:
+            fields = [f"record ID {record_id}", f"phone {row[phone]}", f"address {row[address]}"]
+        return {'answer': f"{name}: " + '; '.join(fields) + '.', 'sources': [table] + (['appointment'] if 'appointment' in lowered else []) + (['prescribes', 'medication'] if any(t in lowered for t in ('prescription', 'medication', 'medicine', 'drug')) else []) + (['undergoes', 'procedure'] if any(t in lowered for t in ('procedure', 'care', 'journey', 'undergoes')) else []), 'mode': 'live-sql-lookup', 'proposal': None, 'context': new_context}
+    return None
+
+
+def answer_rag(question, context=None):
     counts = _counts()
     lowered = question.casefold()
     if legacy_conn and any(word in lowered for word in ('assign', 'schedule', 'book', 'reschedule')) and any(word in lowered for word in ('legacy', 'original database', 'old database')):
         return {'answer': 'The legacy database is connected as read-only. Appointment and care-assignment writes are drafted against the fictional demo database only.',
                 'sources': ['legacy database', 'demo database'], 'mode': 'action-draft', 'proposal': None}
-    if any(term in lowered for term in ('overview', 'summary', 'scenario', 'status', 'activity', 'activities', 'dashboard', 'overall', 'today')):
-        result = _overview(counts)
-        result.update(mode='live-sql-summary', proposal=None)
-        return result
-
     operation = None
-    action_intent = bool(re.search(r'\b(assign|schedule|book|reserve|arrange|create|make|reschedule|move)\b|set\s+up', lowered))
+    action_intent = bool(re.search(r'\b(assign|schedule|book|reserve|arrange|create|make|reschedule|move|need|want)\b|set\s+up|\b(slot|appointment)\b.*\b(for|with)\b', lowered))
     if action_intent:
         operation = _parse_operation(question)
     if operation:
@@ -469,6 +535,15 @@ def answer_rag(question):
             return {'answer': operation['error'], 'sources': [], 'mode': 'action-draft', 'proposal': None}
         sources = ['demo appointment', 'demo patient', 'demo doctor'] if operation['kind'] in ('appointment', 'reschedule') else ['demo patient', 'demo doctor', 'demo nurse', 'demo room', 'demo procedure', 'demo undergoes']
         return {'answer': _draft_summary(operation), 'sources': sources, 'mode': 'action-draft', 'proposal': operation}
+
+    if any(term in lowered for term in ('overview', 'summary', 'scenario', 'status', 'activity', 'activities', 'dashboard', 'overall', 'today')):
+        result = _overview(counts)
+        result.update(mode='live-sql-summary', proposal=None)
+        return result
+
+    direct = _record_context(question, context)
+    if direct:
+        return direct
 
     documents = _documents()
     asked_table = next((table for key, table in {

@@ -152,25 +152,23 @@ def assistant():
         return jsonify(error='Enter a question about the current clinic data.'), 400
     if len(question) > 500:
         return jsonify(error='Questions must be 500 characters or fewer.'), 400
-    result = answer_rag(question.strip())
-    if result.get('proposal'):
-        session['assistant_proposal'] = result['proposal']
-    else:
-        session.pop('assistant_proposal', None)
+    context = payload.get('context') if isinstance(payload, dict) else None
+    if not isinstance(context, dict) or context.get('type') not in ('patient', 'doctor', 'nurse'):
+        context = None
+    result = answer_rag(question.strip(), context=context)
     return jsonify(result)
 
 
 @app.post('/assistant/execute')
 def assistant_execute():
-    operation = session.get('assistant_proposal')
+    payload = request.get_json(silent=True)
+    operation = payload.get('proposal') if isinstance(payload, dict) else None
     if not operation:
-        return jsonify(error='There is no pending assistant draft to confirm.'), 400
+        return jsonify(error='There is no operation draft to confirm.'), 400
     try:
         result = execute_operation(operation)
     except ValueError as error:
-        session.pop('assistant_proposal', None)
         return jsonify(error=str(error)), 409
-    session.pop('assistant_proposal', None)
     return jsonify(result)
 
 
