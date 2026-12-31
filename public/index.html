@@ -24,7 +24,7 @@
 <script>
 document.getElementById('today').textContent=new Intl.DateTimeFormat(undefined,{weekday:'short',month:'short',day:'numeric',year:'numeric'}).format(new Date());
 fetch('/common',{credentials:'same-origin'}).then(response=>{if(!response.ok)throw new Error('Could not load live clinic data');return response.json()}).then(data=>{for(const key of ['patient','doctor','appointment','medication','nurse','department','procedure','room','prescribes']){const el=document.getElementById(key==='procedure'?'proccount':key+'count');if(el)el.textContent=Number(data[key]||0).toLocaleString()}}).catch(()=>{});
-</script><script defer src="/gm-care.js"></script></body></html>
+</script><script defer src="/gm-care.js?v=3"></script></body></html>
 
 
 

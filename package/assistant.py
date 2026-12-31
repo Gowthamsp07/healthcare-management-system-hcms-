@@ -520,6 +520,9 @@ def _record_context(question, context=None):
 def answer_rag(question, context=None):
     counts = _counts()
     lowered = question.casefold()
+    if re.fullmatch(r'\s*(hi|hello|hey|good\s+morning|good\s+afternoon|good\s+evening)\s*[!.?]*\s*', lowered):
+        return {'answer': 'Hi! I can look up clinic records, summarize today’s activity, check room availability, or draft an appointment. What would you like to know?',
+                'sources': [], 'mode': 'conversation', 'proposal': None}
     if legacy_conn and any(word in lowered for word in ('assign', 'schedule', 'book', 'reschedule')) and any(word in lowered for word in ('legacy', 'original database', 'old database')):
         return {'answer': 'The legacy database is connected as read-only. Appointment and care-assignment writes are drafted against the fictional demo database only.',
                 'sources': ['legacy database', 'demo database'], 'mode': 'action-draft', 'proposal': None}

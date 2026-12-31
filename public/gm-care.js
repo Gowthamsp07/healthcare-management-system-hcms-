@@ -87,6 +87,8 @@
       const pending = document.createElement('div'); pending.className = 'ac-msg bot'; pending.textContent = 'Checking live records…'; feed.appendChild(pending); feed.scrollTop = feed.scrollHeight;
       try {
         const response = await fetch('/assistant', {method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({question, context:assistantContext})});
+        const contentType = response.headers.get('content-type') || '';
+        if (!contentType.includes('application/json')) throw new Error('The AI Bot endpoint returned a webpage instead of JSON. Refresh GM Care and try again.');
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || 'Could not answer that right now.');
         pending.textContent = result.answer;
@@ -109,6 +111,7 @@
             confirm.textContent = 'Saving…';
             try {
               const saved = await fetch('/assistant/execute', {method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({proposal:result.proposal})});
+              if (!(saved.headers.get('content-type') || '').includes('application/json')) throw new Error('The save endpoint returned a webpage instead of JSON. Refresh GM Care and try again.');
               const receipt = await saved.json();
               if (!saved.ok) throw new Error(receipt.error || 'Could not save this operation.');
               confirm.remove();
